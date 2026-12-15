@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from aklr.core.runtime.dispatch import FallbackReason, api
 from aklr.plugins.sglang.layers.moe_topk.api import _falls_back as _router_falls_back
+from aklr.plugins.sglang.layers.moe_topk.dsv4_moe_experts_route import _interleaved as _runner_interleaves
 from aklr.plugins.sglang.models import moe_blocks
 from aklr.plugins.sglang.models.deepseek_v4_moe.contract import DEEPSEEK_V4_MOE
 
@@ -125,7 +126,7 @@ def _experts_fall_back(experts) -> bool:
     )
 
 
-def _quant_info_falls_back(info, hidden_states) -> bool:
+def _quant_info_falls_back(info, runner_config, hidden_states) -> bool:
     """Whether AiterRunnerCore runs these experts other than on aiter's fused_moe with a clamped
     SwiGLU on gate and up interleaved and MXFP8 activations at this row count."""
     from aiter import ActivationType, QuantType, dtypes
@@ -143,7 +144,7 @@ def _quant_info_falls_back(info, hidden_states) -> bool:
         or info.doweight_stage1
         or info.hidden_pad
         or info.intermediate_pad
-        or info.fused_moe_kwargs != {"gate_mode": GateMode.INTERLEAVE.value}
+        or not _gate_up_interleaved(info, runner_config)
         or not getattr(info.w13_weight, "is_shuffled", False)
         # the activations aiter's fused_moe quantizes to at this row count (AITER_BF16_FP8_MOE_BOUND)
         or not (
@@ -160,6 +161,16 @@ def _quant_info_falls_back(info, hidden_states) -> bool:
         )
         or _runs_smallm(info, hidden_states)
     )
+
+
+def _gate_up_interleaved(info, runner_config) -> bool:
+    """Whether aiter's fused_moe gets gate and up interleaved: the gate_mode sglang's quant info
+    names, else (0.5.23's and 1.0.0's MXFP4 experts name none) the one AiterRunnerCore picks."""
+    from aiter.ops.flydsl.moe_common import GateMode
+
+    if info.fused_moe_kwargs:
+        return info.fused_moe_kwargs == {"gate_mode": GateMode.INTERLEAVE.value}
+    return _runner_interleaves(runner_config)
 
 
 def _runs_smallm(info, hidden_states) -> bool:
@@ -199,7 +210,7 @@ def _moe_arguments(mlp, hidden_states, off_block) -> dict | None:
         return None
     experts, routing = mlp.experts, mlp.topk.topk_config
     info = experts.quant_method.maybe_get_hip_aiter_quant_info(experts)
-    if info is None or _quant_info_falls_back(info, hidden_states):
+    if info is None or _quant_info_falls_back(info, experts.quant_method.runner.config, hidden_states):
         return None
     shared_scale = routing.fused_shared_experts_scaling_factor
     return {

@@ -701,3 +701,156 @@ def test_a_breakable_prefill_graph_keeps_fp8_qwen2_moe_blocks_on_sglang(monkeypa
     for op in ("qwen2_moe_fp8_router_experts", "qwen2_moe_router", "qwen2_moe_fp8_experts"):
         monkeypatch.setattr(qwen2_moe, op, lambda **_: pytest.fail("an op was asked"))
     assert QWEN2_ROUTER_EXPERTS(block, torch.zeros(4, 8)) is FallbackReason.OUT_OF_CONTRACT
+
+
+class FusedMoE(SimpleNamespace):
+    """sglang's FusedMoE, by class name."""
+
+
+class StandardDispatcher(SimpleNamespace):
+    """sglang's StandardDispatcher, by class name."""
+
+
+class Fp8MoEMethod(SimpleNamespace):
+    """sglang's Fp8MoEMethod, by class name."""
+
+
+def deepseek_v4_block(fused_moe_kwargs):
+    """A DeepSeek-V4 MoE block on ROCm as sglang 0.5.23 builds it: MoEGate's bf16 router, the
+    sqrtsoftplus top-k with the shared expert fused into the last slot, the MXFP4 experts on
+    AiterRunnerCore with the quant info naming ``fused_moe_kwargs``."""
+    info = SimpleNamespace(
+        quant_type=SimpleNamespace(value="per_1x32"),
+        swiglu_limit=10.0,
+        a13_scale=None,
+        a2_scale=None,
+        b13=None,
+        b2=None,
+        expert_mask=None,
+        doweight_stage1=False,
+        hidden_pad=0,
+        intermediate_pad=0,
+        fused_moe_kwargs=fused_moe_kwargs,
+        fp8_activations=True,
+        w13_weight=SimpleNamespace(is_shuffled=True),
+        w13_scale="w13_scale",
+        w2_weight="w2",
+        w2_scale="w2_scale",
+    )
+    runner = SimpleNamespace(
+        runner_backend=SimpleNamespace(is_aiter=lambda: True),
+        config=SimpleNamespace(
+            activation="silu",
+            is_gated=True,
+            apply_router_weight_on_input=False,
+            no_combine=False,
+            gemm1_alpha=None,
+            gemm1_clamp_limit=None,
+            gate_up_interleaved=True,
+        ),
+    )
+    quant_method = Fp8MoEMethod(
+        is_fp4_expert=True, runner=runner, maybe_get_hip_aiter_quant_info=lambda _: info
+    )
+    experts = FusedMoE(dispatcher=StandardDispatcher(), reduce_results=False, quant_method=quant_method)
+    routing = SimpleNamespace(
+        scoring_func="sqrtsoftplus",
+        use_grouped_topk=False,
+        torch_native=False,
+        custom_routing_function=None,
+        correction_bias="bias",
+        routed_scaling_factor=2.5,
+        num_shared_topk_slots=1,
+        top_k=7,
+        renormalize=True,
+        fused_shared_experts_scaling_factor=None,
+    )
+    gate = SimpleNamespace(
+        weight=torch.zeros(8, 8, dtype=torch.bfloat16),
+        e_score_correction_bias_vl=None,
+        tiny_router_gemm_max_tokens=-1,
+        rocm_router_max_tokens=-1,
+    )
+    return SimpleNamespace(
+        is_hash=False,
+        _fuse_shared_experts_inside_sbo=False,
+        shared_experts=None,
+        num_fused_shared_experts=1,
+        routed_scaling_factor_fused_in_topk=True,
+        reduce_results=False,
+        gate=gate,
+        topk=SimpleNamespace(topk_config=routing),
+        experts=experts,
+    )
+
+
+@pytest.fixture
+def deepseek_v4_runtime(monkeypatch):
+    """sglang 0.5.23 and aiter on a gfx95 server serving gate and up interleaved, no runtime mode
+    that sends a MoE block back; deepseek_v4_moe's op replaced by a recorder."""
+    gate_mode = SimpleNamespace(INTERLEAVE=SimpleNamespace(value="interleave"))
+    modules = {
+        "aiter": {
+            "ActivationType": SimpleNamespace(Silu="silu"),
+            "QuantType": SimpleNamespace(),
+            "dtypes": None,
+        },
+        "aiter.fused_moe": {
+            "resolve_activation_dtype": lambda *_, **__: pytest.fail("fp8 activations are set")
+        },
+        "aiter.ops": {},
+        "aiter.ops.flydsl": {},
+        "aiter.ops.flydsl.moe_common": {"GateMode": gate_mode},
+        "sglang.srt.environ": {
+            "envs": SimpleNamespace(SGLANG_USE_AITER_MOE_GU_ITLV=SimpleNamespace(get=lambda: True))
+        },
+        "sglang.srt.utils": {"is_gfx95_supported": lambda: True},
+        "sglang.srt.layers.moe": {
+            "topk": SimpleNamespace(
+                _use_aiter=True,
+                _is_hip=True,
+                _skip_hip_pad_mask=False,
+                has_per_rank_fused_shared_slots=lambda _: False,
+                is_expert_remapping_enabled=lambda: False,
+            )
+        },
+        "sglang.srt.layers.zero_copy_context": {"ctx": SimpleNamespace(moe_output=None)},
+        "sglang.kernels.ops.moe": {
+            "smallm_moe_gfx950": SimpleNamespace(DIM=4096, smallm_moe_enabled=lambda: True)
+        },
+    }
+    for name, attributes in modules.items():
+        module = ModuleType(name)
+        module.__dict__.update(attributes)
+        monkeypatch.setitem(sys.modules, name, module)
+    sglang_layers = ModuleType("sglang.srt.layers")
+    sglang_layers.zero_copy_context = sys.modules["sglang.srt.layers.zero_copy_context"]
+    monkeypatch.setitem(sys.modules, "sglang.srt.layers", sglang_layers)
+    monkeypatch.setattr(deepseek_v4_moe.moe_blocks, "runtime_falls_back", lambda **_: False)
+    monkeypatch.setattr(deepseek_v4_moe.moe_blocks, "masks_padded_rows", lambda: False)
+    calls = []
+    monkeypatch.setattr(deepseek_v4_moe, "deepseek_v4_moe", lambda **kwargs: calls.append(kwargs) or "out")
+    return calls
+
+
+@pytest.mark.parametrize(
+    "fused_moe_kwargs",
+    [None, {"gate_mode": "interleave"}],
+    ids=["gate_mode_left_to_the_runner", "gate_mode_named_interleave"],
+)
+def test_a_deepseek_v4_moe_block_with_gate_and_up_interleaved_runs_as_the_op(
+    deepseek_v4_runtime, fused_moe_kwargs
+):
+    """sglang 0.5.23's MXFP4 experts name no gate_mode and leave it to AiterRunnerCore, which on gfx95
+    picks interleave: the block runs as the op, as when the quant info names interleave itself."""
+    hidden_states = torch.zeros(4, 8, dtype=torch.bfloat16)
+    out = deepseek_v4_moe.forward_normal(deepseek_v4_block(fused_moe_kwargs), hidden_states)
+    assert out == "out"
+    assert len(deepseek_v4_runtime) == 1
+
+
+def test_a_deepseek_v4_moe_block_with_gate_and_up_separated_stays_on_sglang(deepseek_v4_runtime):
+    hidden_states = torch.zeros(4, 8, dtype=torch.bfloat16)
+    out = deepseek_v4_moe.forward_normal(deepseek_v4_block({"gate_mode": "separated"}), hidden_states)
+    assert out is FallbackReason.OUT_OF_CONTRACT
+    assert deepseek_v4_runtime == []
