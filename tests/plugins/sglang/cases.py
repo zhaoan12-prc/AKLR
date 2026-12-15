@@ -1748,6 +1748,24 @@ SMALL_POINTS: tuple[PointSpec, ...] = (
         )
         for padded in (False, True)
     ),
+    # DeepSeek-V4's MoE block shrunk to aiter topk_gating's smallest expert count: 64 routed experts and the fused
+    # shared one, its MXFP4 experts as sglang holds them for aiter on gfx950 (gate and up interleaved)
+    PointSpec(
+        contract_id="deepseek_v4_moe@1.0",
+        axes={"n_tokens": 4, "model_dim": 256, "n_routed": 64, "inter_dim": 128},
+        dtypes={
+            "hidden_states": "bfloat16",
+            "router_weight": "bfloat16",
+            "correction_bias": "bfloat16",
+            "w1": "float4_e2m1",
+            "w1_scale": "float8_e8m0",
+            "w2": "float4_e2m1",
+            "w2_scale": "float8_e8m0",
+            "out": "bfloat16",
+        },
+        attrs={"topk": 6, "renormalize": True},
+        layout_variant_name="gate_up_interleaved",
+    ),
     # Kimi-K3's KDA prefill on sglang's Triton backend shrunk to two heads: two sequences in sglang's state pool,
     # beta a column slice of the [f_a | b] projection
     PointSpec(

@@ -14,6 +14,7 @@ import torch
 from aklr.core.runtime.dispatch import FallbackReason
 from aklr.plugins.sglang import hook
 from aklr.plugins.sglang.models.deepseek_v2 import api as deepseek_v2
+from aklr.plugins.sglang.models.deepseek_v4_moe import api as deepseek_v4_moe
 from aklr.plugins.sglang.models.kimi_k3 import api as kimi_k3
 from aklr.plugins.sglang.models.kimi_k3 import failstop
 from aklr.plugins.sglang.models.qwen2_moe import api as qwen2_moe
@@ -75,6 +76,15 @@ def test_a_deepseek_v2_moe_whose_output_sum_is_left_stays_on_sglang(moe_checks):
         is FallbackReason.OUT_OF_CONTRACT
     )
     assert moe_checks == []
+
+
+def test_a_deepseek_v4_moe_whose_top_k_hashes_token_ids_stays_on_sglang(monkeypatch, moe_checks):
+    """DeepSeek-V4's first layers pick experts by token id, not by router score: neither
+    DeepSeek-V2's ops nor deepseek_v4_moe take them."""
+    monkeypatch.setattr(deepseek_v4_moe, "deepseek_v4_moe", lambda **_: pytest.fail("an op was asked"))
+    block = SimpleNamespace(is_hash=True, gate=SimpleNamespace(), topk=SimpleNamespace(topk_config=None))
+    hidden_states = torch.zeros(4, 8, dtype=torch.bfloat16)
+    assert DEEPSEEK_V2_MOE(block, hidden_states) is FallbackReason.OUT_OF_CONTRACT
 
 
 @pytest.mark.parametrize(
