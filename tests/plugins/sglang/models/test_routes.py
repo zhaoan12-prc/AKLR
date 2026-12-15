@@ -82,7 +82,8 @@ def test_a_deepseek_v4_moe_whose_top_k_hashes_token_ids_stays_on_sglang(monkeypa
     """DeepSeek-V4's first layers pick experts by token id, not by router score: neither
     DeepSeek-V2's ops nor deepseek_v4_moe take them."""
     monkeypatch.setattr(deepseek_v4_moe, "deepseek_v4_moe", lambda **_: pytest.fail("an op was asked"))
-    block = SimpleNamespace(is_hash=True, gate=SimpleNamespace(), topk=SimpleNamespace(topk_config=None))
+    # sglang's HashTopK has no topk_config
+    block = SimpleNamespace(is_hash=True, gate=SimpleNamespace(), topk=SimpleNamespace())
     hidden_states = torch.zeros(4, 8, dtype=torch.bfloat16)
     assert DEEPSEEK_V2_MOE(block, hidden_states) is FallbackReason.OUT_OF_CONTRACT
 

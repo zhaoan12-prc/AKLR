@@ -72,11 +72,12 @@ def _block_falls_back(mlp, hidden_states) -> bool:
     hash-routed top-k, a shared expert apart from the routed ones, sglang's split-K or tiny router
     GEMMs (fp32 logits), or a router other than aiter's sqrtsoftplus topk_gating with the shared
     expert appended (as deepseek_v4_router@1.0 takes it)."""
+    if mlp.is_hash:  # HashTopK has no topk_config
+        return True
     gate, routing = mlp.gate, mlp.topk.topk_config
     n_tokens = hidden_states.shape[0]
     if (
-        mlp.is_hash
-        or mlp._fuse_shared_experts_inside_sbo
+        mlp._fuse_shared_experts_inside_sbo
         or mlp.shared_experts is not None
         or mlp.num_fused_shared_experts != 1
         or not mlp.routed_scaling_factor_fused_in_topk
