@@ -164,7 +164,27 @@
   "workloads": [
     {
       "axes": {
+        "n_tokens": 6
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
         "n_tokens": 7
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 12
       },
       "scalars": {
         "routed_scaling_factor": 2.5,
@@ -184,7 +204,97 @@
     },
     {
       "axes": {
+        "n_tokens": 18
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 21
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 24
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
         "n_tokens": 28
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 30
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 35
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 36
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 42
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 48
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 49
       },
       "scalars": {
         "routed_scaling_factor": 2.5,
@@ -204,7 +314,207 @@
     },
     {
       "axes": {
+        "n_tokens": 60
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 70
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 72
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 84
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 96
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 98
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 108
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
         "n_tokens": 112
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 120
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 126
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 132
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 140
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 144
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 154
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 156
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 168
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 180
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 182
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 192
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 196
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 210
       },
       "scalars": {
         "routed_scaling_factor": 2.5,
@@ -224,6 +534,256 @@
     },
     {
       "axes": {
+        "n_tokens": 256
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 320
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 384
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 448
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 512
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 576
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 640
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 704
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 768
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 832
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 896
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 960
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 1024
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 1088
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 1152
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 1216
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 1280
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 1344
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 1408
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 1472
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 1536
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 1600
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 1664
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 1792
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 1920
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
         "n_tokens": 2048
       },
       "scalars": {
@@ -234,7 +794,7 @@
     },
     {
       "axes": {
-        "n_tokens": 4096
+        "n_tokens": 2112
       },
       "scalars": {
         "routed_scaling_factor": 2.5,
@@ -244,7 +804,127 @@
     },
     {
       "axes": {
-        "n_tokens": 8192
+        "n_tokens": 2176
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 2240
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 2304
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 2368
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 2496
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 2688
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 2944
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 3072
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 3136
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 3264
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 4160
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 6336
+      },
+      "scalars": {
+        "routed_scaling_factor": 2.5,
+        "shared_scale": 1.0,
+        "swiglu_limit": 10.0
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 6592
       },
       "scalars": {
         "routed_scaling_factor": 2.5,
