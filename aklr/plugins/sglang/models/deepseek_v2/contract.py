@@ -9,10 +9,12 @@ from aklr.core.contract.semantics import (
     DType,
     E8M0Scales,
     FiniteDistribution,
+    IntRangeDistribution,
     LecunNormalDistribution,
     LogUniformDistribution,
     Preshuffle,
     SqnrBound,
+    ToleranceBound,
 )
 from aklr.core.contract.spec import (
     CompareSpec,
@@ -29,14 +31,16 @@ from aklr.core.contract.spec import (
 )
 from aklr.plugins.sglang.models.deepseek_v2.baseline import (
     DeepseekV2Fp8MoeBaseline,
+    DeepseekV2Fp8MoeFrontBaseline,
     DeepseekV2Mxfp4MoeBaseline,
 )
 from aklr.plugins.sglang.models.deepseek_v2.reference import (
+    DeepseekV2Fp8MoeFrontReference,
     DeepseekV2Fp8MoeReference,
     DeepseekV2Mxfp4MoeReference,
 )
 
-__all__ = ["CONTRACTS", "DEEPSEEK_V2_FP8_MOE", "DEEPSEEK_V2_MXFP4_MOE"]
+__all__ = ["CONTRACTS", "DEEPSEEK_V2_FP8_MOE", "DEEPSEEK_V2_FP8_MOE_FRONT", "DEEPSEEK_V2_MXFP4_MOE"]
 
 _SAME_AS_HIDDEN = DTypeSpec(same_as_tensor="hidden_states")
 
@@ -339,4 +343,167 @@ DEEPSEEK_V2_FP8_MOE = OpContract(
     baseline=DeepseekV2Fp8MoeBaseline(),
 )
 
-CONTRACTS = (DEEPSEEK_V2_MXFP4_MOE, DEEPSEEK_V2_FP8_MOE)
+_INT32 = DTypeSpec(any_of=(DType.INT32,))
+_EXACT = ToleranceBound(absolute_tolerance=0, relative_tolerance=0)
+# rows of aiter's moe_sorting of the routes with an expert mask, as _moe_sorting_impl allocates them: every
+# route, and block_m - 1 padding rows for each of the n_routed experts the mask counts, in whole blocks
+_SORT_ROWS = "ceil_div(n_tokens * topk + n_routed * block_m - topk, block_m) * block_m"
+
+DEEPSEEK_V2_FP8_MOE_FRONT = OpContract(
+    contract_id="deepseek_v2_fp8_moe_front@1.0",
+    description=(
+        "What sglang's DeepseekV2MoE runs on one expert-parallel rank before aiter's fp8 experts (block scales "
+        "128 x 128, the experts of rank ep_rank the routed ones ep_rank * n_routed / ep_size on, the shared "
+        "expert apart), up to aiter's first expert GEMM: the router's logits on hidden_states, its fp32 sum "
+        "rounded to bf16 (F.linear's output); each token's topk experts by sigmoid(logit) + correction_bias in "
+        "fp32, an equal value going to the lower expert, ascending in topk_ids; their weights the sigmoids "
+        "divided by their fp32 sum times routed_scaling_factor in topk_weights; rows from num_token_non_padded "
+        "on (when given) routed to expert 0 at weight 0. Then what aiter's fused_moe makes of them with sglang's "
+        "expert mask of the rank: its sort at block_m of the routes of the rank's experts (padded rows' left "
+        "out), each local expert's routes in token order from a multiple of block_m on and padding rows up to "
+        "the next (sorted_token_ids = token | slot << 24, n_tokens | topk << 24 in a padding row; sorted_weights "
+        "the route's weight to the bit, 0 in a padding row; sorted_expert_ids each block's local expert; "
+        "num_valid_ids the rows in use, then n_tokens; what lies past the rows in use is not read); moe_out, the "
+        "experts' output its second stage accumulates into, zeroed; and the first stage's input quantized as "
+        "aiter's per-1x128 quant does: each 128 columns of a row at scale = max(amax, 1e-10) * fp32(1 / 448), "
+        "x_fp8 = fp8_e4m3fn(x * fp32(1 / scale)) rounded to nearest even, x_scale the scales."
+    ),
+    op_type="deepseek_v2",
+    axes={
+        "n_tokens": axis("Tokens in this call.", 1, 65536, is_var=True),
+        "model_dim": axis("Hidden size.", 128, 16384, multiple_of=128),
+        "n_routed": axis("Routed experts: the router's rows.", 2, 1024),
+        "model_blocks": derived_axis("128-column groups of a row.", "model_dim // 128"),
+        "topk": axis("Routed experts per token.", 1, 64),
+        "sort_rows": axis("Rows of the sorted arrays.", 16, 1 << 24, multiple_of=16, is_var=True),
+        "sort_blocks": axis("block_m-row blocks of the sorted arrays.", 1, 1 << 20, is_var=True),
+        "sort_counts": axis("num_valid_ids' two counts.", 2, 2),
+        "bound": axis("num_token_non_padded's one value.", 1, 1),
+    },
+    attrs={
+        "ep_size": attr(
+            "Expert-parallel ranks, the routed experts split evenly.", 2, 4, 8, param_name="ep_size"
+        ),
+        "block_m": attr(
+            "Rows of a block of aiter's sort: the expert GEMMs' tile.", 16, 32, 64, param_name="block_m"
+        ),
+        "has_bound": attr(
+            "Whether num_token_non_padded is passed: rows from it on are a CUDA graph's padding.",
+            False,
+            True,
+            default=False,
+            abbrev="bound",
+        ),
+    },
+    constraints=(
+        "n_routed % ep_size == 0",
+        "topk <= n_routed",
+        f"sort_rows == {_SORT_ROWS}",
+        "sort_blocks * block_m == sort_rows",
+    ),
+    inputs={
+        "hidden_states": TensorSpec(
+            description="The MoE's input: post_attention_layernorm's output, rows 16-byte aligned.",
+            shape=("n_tokens", "model_dim"),
+            dtype=DTypeSpec(any_of=(DType.BFLOAT16,)),
+            distribution=FiniteDistribution(),
+        ),
+        "router_weight": TensorSpec(
+            description="Router projection.",
+            shape=("n_routed", "model_dim"),
+            dtype=_SAME_AS_HIDDEN,
+            distribution=LecunNormalDistribution(fan_in="model_dim"),
+            lifetime="weight",
+        ),
+        "correction_bias": TensorSpec(
+            description="Added to the scores to pick experts; never weighs them (GLM-5's fp32 bias).",
+            shape=("n_routed",),
+            dtype=_FLOAT32,
+            # GLM's checkpoint bias: a positive layer offset, a narrow spread
+            distribution=LogUniformDistribution(log2_lo="2.99", log2_hi="3.01"),
+            lifetime="weight",
+        ),
+        "num_token_non_padded": TensorSpec(
+            description="The rows that are not a CUDA graph's padding (sglang's moe_num_token_non_padded).",
+            shape=("bound",),
+            dtype=_INT32,
+            present_when="has_bound",
+            distribution=IntRangeDistribution(lo=0, hi="n_tokens"),
+        ),
+        "ep_rank": ScalarSpec(
+            description="This rank in the expert-parallel group, below ep_size.",
+            dtype=DType.INT32,
+            interval=(0, 7),
+            default=0,
+        ),
+        "routed_scaling_factor": ScalarSpec(
+            description="Multiplies the routed weights: GLM-5's and DeepSeek-V3's.",
+            dtype=DType.FLOAT32,
+            values=(2.5,),
+            default=2.5,
+        ),
+    },
+    outputs={
+        "topk_ids": TensorSpec(
+            description="Each token's experts, ascending; 0 in a padded row.",
+            shape=("n_tokens", "topk"),
+            dtype=_INT32,
+            error_bounds=_EXACT,
+        ),
+        "topk_weights": TensorSpec(
+            description="Each route's weight; 0 in a padded row.",
+            shape=("n_tokens", "topk"),
+            dtype=_FLOAT32,
+            # the kernel's sigmoid takes the hardware's exp and reciprocal
+            error_bounds=ToleranceBound(absolute_tolerance=1e-6, relative_tolerance=1e-5),
+        ),
+        "x_fp8": TensorSpec(
+            description="hidden_states quantized per 1 x 128 to fp8.",
+            shape=("n_tokens", "model_dim"),
+            dtype=_FP8,
+            error_bounds=_EXACT,
+        ),
+        "x_scale": TensorSpec(
+            description="x_fp8's scale of each 128 columns of a row.",
+            shape=("n_tokens", "model_blocks"),
+            dtype=_FLOAT32,
+            error_bounds=_EXACT,
+        ),
+        "moe_out": TensorSpec(
+            description="The experts' output rows, zeroed: aiter's second stage accumulates into them.",
+            shape=("n_tokens", "model_dim"),
+            dtype=_SAME_AS_HIDDEN,
+            error_bounds=_EXACT,
+        ),
+        "sorted_token_ids": TensorSpec(
+            description="Per sorted row: token | slot << 24 of its route; n_tokens | topk << 24 in a padding row.",
+            shape=("sort_rows",),
+            dtype=_INT32,
+            error_bounds=_EXACT,
+        ),
+        "sorted_weights": TensorSpec(
+            description="Per sorted row: its route's weight of topk_weights, to the bit; 0 in a padding row.",
+            shape=("sort_rows",),
+            dtype=_FLOAT32,
+            error_bounds=_EXACT,
+        ),
+        "sorted_expert_ids": TensorSpec(
+            description="Per block in use: its local expert.",
+            shape=("sort_blocks",),
+            dtype=_INT32,
+            error_bounds=_EXACT,
+        ),
+        "num_valid_ids": TensorSpec(
+            description="The sorted rows in use (padding rows counted), then n_tokens.",
+            shape=("sort_counts",),
+            dtype=_INT32,
+            error_bounds=_EXACT,
+        ),
+    },
+    layout_variants=LayoutVariantsSpec(by_name={"row_major": LayoutVariant()}),
+    compare=CompareSpec(determinism=DeterminismLevel.BITWISE),
+    reference=DeepseekV2Fp8MoeFrontReference(),
+    baseline=DeepseekV2Fp8MoeFrontBaseline(),
+)
+
+CONTRACTS = (DEEPSEEK_V2_MXFP4_MOE, DEEPSEEK_V2_FP8_MOE, DEEPSEEK_V2_FP8_MOE_FRONT)

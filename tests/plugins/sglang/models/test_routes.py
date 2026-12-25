@@ -52,9 +52,18 @@ def moe_checks(monkeypatch):
     """The checks after DeepSeek-V2's own, recorded when reached, which send the call back to sglang."""
     reached = []
     monkeypatch.setattr(deepseek_v2.moe_blocks, "runtime_falls_back", lambda: reached.append(True) or True)
+    # one rank holds all the experts: the whole-layer ops' path, not the front op's
+    moe_ep_size(monkeypatch, 1)
     for op in ("deepseek_v2_mxfp4_moe", "deepseek_v2_fp8_moe"):
         monkeypatch.setattr(deepseek_v2, op, lambda **_: pytest.fail("an op was asked"))
     return reached
+
+
+def moe_ep_size(monkeypatch, size):
+    """sglang's runtime context, its parallel config ``size`` expert-parallel ranks wide."""
+    module = ModuleType("sglang.srt.runtime_context")
+    module.get_parallel = lambda: SimpleNamespace(moe_ep_size=size)
+    monkeypatch.setitem(sys.modules, module.__name__, module)
 
 
 def padding_bound(bound):
@@ -1548,3 +1557,40 @@ def test_a_breakable_prefill_graph_keeps_fp8_qwen2_moe_blocks_on_sglang(monkeypa
     for op in ("qwen2_moe_fp8_router_experts", "qwen2_moe_router", "qwen2_moe_fp8_experts"):
         monkeypatch.setattr(qwen2_moe, op, lambda **_: pytest.fail("an op was asked"))
     assert QWEN2_ROUTER_EXPERTS(block, torch.zeros(4, 8)) is FallbackReason.OUT_OF_CONTRACT
+
+
+def test_a_deepseek_v2_moe_on_an_expert_parallel_rank_checks_its_experts_as_aiter_runs_them(monkeypatch):
+    """On an expert-parallel rank the front op takes the steps up to aiter's expert GEMMs and aiter runs the
+    experts, clamping their SwiGLU (GLM-5.3-Flash's limit 10): the experts are checked once, as aiter's."""
+    moe_ep_size(monkeypatch, 4)
+    topk = ModuleType("sglang.srt.layers.moe.topk")
+    topk.TopK, topk.StandardTopKOutput = type("TopK", (), {}), tuple
+    monkeypatch.setitem(sys.modules, topk.__name__, topk)
+    monkeypatch.setitem(
+        sys.modules, "sglang.srt.models.deepseek_v2", ModuleType("sglang.srt.models.deepseek_v2")
+    )
+    monkeypatch.setattr(deepseek_v2.moe_blocks, "runtime_falls_back", lambda: False)
+    monkeypatch.setattr(deepseek_v2.moe_blocks, "masks_padded_rows", lambda: True)
+    checked = []
+    monkeypatch.setattr(
+        deepseek_v2.moe_blocks,
+        "experts_fall_back",
+        lambda experts, formats, **kwargs: checked.append((formats, kwargs)) or True,
+    )
+    layer = SimpleNamespace(
+        _fuse_shared_experts_inside_sbo=False,
+        is_hash=False,
+        gate=SimpleNamespace(e_score_correction_bias_vl=None),
+        experts=None,
+        topk=SimpleNamespace(topk_config=SimpleNamespace(correction_bias=None)),
+    )
+    assert DEEPSEEK_V2_MOE(layer, torch.zeros(4, 8)) is FallbackReason.OUT_OF_CONTRACT
+    assert checked == [(("Fp8MoEMethod",), {"clamped_by_aiter": True})]
+
+
+@pytest.mark.parametrize(("rows", "block_m"), [(1, 16), (32, 16), (33, 32), (128, 32)])
+def test_a_deepseek_v2_front_first_sorts_at_aiters_untuned_tile(rows, block_m):
+    """With no tuned config aiter's fused_moe takes per-1x128 fp8 experts two-stage at 16 rows a tile up to 32
+    tokens and on its one-stage asm kernels, 32 rows a tile, above: the front sorts at that tile until aiter's
+    sort says otherwise."""
+    assert deepseek_v2.aiter_sort_block_m(rows) == block_m

@@ -1,0 +1,421 @@
+{
+  "schema_version": 5,
+  "name": "deepseek_v2_fp8_moe_front_ep_size4_model_dim4096_n_routed288_topk8_sort_counts2",
+  "contract_id": "deepseek_v2_fp8_moe_front@1.0",
+  "description": "What sglang's DeepseekV2MoE runs on one expert-parallel rank before aiter's fp8 experts (block scales 128 x 128, the experts of rank ep_rank the routed ones ep_rank * n_routed / ep_size on, the shared expert apart), up to aiter's first expert GEMM: the router's logits on hidden_states, its fp32 sum rounded to bf16 (F.linear's output); each token's topk experts by sigmoid(logit) + correction_bias in fp32, an equal value going to the lower expert, ascending in topk_ids; their weights the sigmoids divided by their fp32 sum times routed_scaling_factor in topk_weights; rows from num_token_non_padded on (when given) routed to expert 0 at weight 0. Then what aiter's fused_moe makes of them with sglang's expert mask of the rank: its sort at block_m of the routes of the rank's experts (padded rows' left out), each local expert's routes in token order from a multiple of block_m on and padding rows up to the next (sorted_token_ids = token | slot << 24, n_tokens | topk << 24 in a padding row; sorted_weights the route's weight to the bit, 0 in a padding row; sorted_expert_ids each block's local expert; num_valid_ids the rows in use, then n_tokens; what lies past the rows in use is not read); moe_out, the experts' output its second stage accumulates into, zeroed; and the first stage's input quantized as aiter's per-1x128 quant does: each 128 columns of a row at scale = max(amax, 1e-10) * fp32(1 / 448), x_fp8 = fp8_e4m3fn(x * fp32(1 / scale)) rounded to nearest even, x_scale the scales.",
+  "op_type": "deepseek_v2",
+  "axes": {
+    "n_tokens": {
+      "type": "var",
+      "description": "Tokens in this call."
+    },
+    "model_dim": {
+      "type": "const",
+      "value": 4096,
+      "description": "Hidden size."
+    },
+    "n_routed": {
+      "type": "const",
+      "value": 288,
+      "description": "Routed experts: the router's rows."
+    },
+    "model_blocks": {
+      "type": "const",
+      "value": 32,
+      "description": "128-column groups of a row."
+    },
+    "topk": {
+      "type": "const",
+      "value": 8,
+      "description": "Routed experts per token."
+    },
+    "sort_rows": {
+      "type": "var",
+      "description": "Rows of the sorted arrays."
+    },
+    "sort_blocks": {
+      "type": "var",
+      "description": "block_m-row blocks of the sorted arrays."
+    },
+    "sort_counts": {
+      "type": "const",
+      "value": 2,
+      "description": "num_valid_ids' two counts."
+    }
+  },
+  "attrs": {
+    "ep_size": 4,
+    "block_m": 16,
+    "has_bound": false
+  },
+  "inputs": {
+    "hidden_states": {
+      "shape": [
+        "n_tokens",
+        "model_dim"
+      ],
+      "dtype": "bfloat16",
+      "distribution": {
+        "kind": "finite"
+      },
+      "description": "The MoE's input: post_attention_layernorm's output, rows 16-byte aligned."
+    },
+    "router_weight": {
+      "shape": [
+        "n_routed",
+        "model_dim"
+      ],
+      "dtype": "bfloat16",
+      "distribution": {
+        "kind": "lecun_normal",
+        "fan_in": 4096
+      },
+      "description": "Router projection."
+    },
+    "correction_bias": {
+      "shape": [
+        "n_routed"
+      ],
+      "dtype": "float32",
+      "distribution": {
+        "kind": "log_uniform",
+        "log2_lo": "2.99",
+        "log2_hi": "3.01"
+      },
+      "description": "Added to the scores to pick experts; never weighs them (GLM-5's fp32 bias)."
+    },
+    "ep_rank": {
+      "shape": null,
+      "dtype": "int32",
+      "description": "This rank in the expert-parallel group, below ep_size."
+    },
+    "routed_scaling_factor": {
+      "shape": null,
+      "dtype": "float32",
+      "description": "Multiplies the routed weights: GLM-5's and DeepSeek-V3's."
+    }
+  },
+  "outputs": {
+    "topk_ids": {
+      "shape": [
+        "n_tokens",
+        "topk"
+      ],
+      "dtype": "int32",
+      "description": "Each token's experts, ascending; 0 in a padded row."
+    },
+    "topk_weights": {
+      "shape": [
+        "n_tokens",
+        "topk"
+      ],
+      "dtype": "float32",
+      "description": "Each route's weight; 0 in a padded row."
+    },
+    "x_fp8": {
+      "shape": [
+        "n_tokens",
+        "model_dim"
+      ],
+      "dtype": "float8_e4m3fn",
+      "description": "hidden_states quantized per 1 x 128 to fp8."
+    },
+    "x_scale": {
+      "shape": [
+        "n_tokens",
+        "model_blocks"
+      ],
+      "dtype": "float32",
+      "description": "x_fp8's scale of each 128 columns of a row."
+    },
+    "moe_out": {
+      "shape": [
+        "n_tokens",
+        "model_dim"
+      ],
+      "dtype": "bfloat16",
+      "description": "The experts' output rows, zeroed: aiter's second stage accumulates into them."
+    },
+    "sorted_token_ids": {
+      "shape": [
+        "sort_rows"
+      ],
+      "dtype": "int32",
+      "description": "Per sorted row: token | slot << 24 of its route; n_tokens | topk << 24 in a padding row."
+    },
+    "sorted_weights": {
+      "shape": [
+        "sort_rows"
+      ],
+      "dtype": "float32",
+      "description": "Per sorted row: its route's weight of topk_weights, to the bit; 0 in a padding row."
+    },
+    "sorted_expert_ids": {
+      "shape": [
+        "sort_blocks"
+      ],
+      "dtype": "int32",
+      "description": "Per block in use: its local expert."
+    },
+    "num_valid_ids": {
+      "shape": [
+        "sort_counts"
+      ],
+      "dtype": "int32",
+      "description": "The sorted rows in use (padding rows counted), then n_tokens."
+    }
+  },
+  "workloads": [
+    {
+      "axes": {
+        "n_tokens": 1,
+        "sort_rows": 4608,
+        "sort_blocks": 288
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 2,
+        "sort_rows": 4624,
+        "sort_blocks": 289
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 3,
+        "sort_rows": 4624,
+        "sort_blocks": 289
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 4,
+        "sort_rows": 4640,
+        "sort_blocks": 290
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 5,
+        "sort_rows": 4640,
+        "sort_blocks": 290
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 6,
+        "sort_rows": 4656,
+        "sort_blocks": 291
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 7,
+        "sort_rows": 4656,
+        "sort_blocks": 291
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 8,
+        "sort_rows": 4672,
+        "sort_blocks": 292
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 10,
+        "sort_rows": 4688,
+        "sort_blocks": 293
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 12,
+        "sort_rows": 4704,
+        "sort_blocks": 294
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 14,
+        "sort_rows": 4720,
+        "sort_blocks": 295
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 16,
+        "sort_rows": 4736,
+        "sort_blocks": 296
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 18,
+        "sort_rows": 4752,
+        "sort_blocks": 297
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 20,
+        "sort_rows": 4768,
+        "sort_blocks": 298
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 22,
+        "sort_rows": 4784,
+        "sort_blocks": 299
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 24,
+        "sort_rows": 4800,
+        "sort_blocks": 300
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 26,
+        "sort_rows": 4816,
+        "sort_blocks": 301
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 28,
+        "sort_rows": 4832,
+        "sort_blocks": 302
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 30,
+        "sort_rows": 4848,
+        "sort_blocks": 303
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    },
+    {
+      "axes": {
+        "n_tokens": 32,
+        "sort_rows": 4864,
+        "sort_blocks": 304
+      },
+      "scalars": {
+        "ep_rank": 1,
+        "routed_scaling_factor": 2.5
+      }
+    }
+  ],
+  "layout_variants": {
+    "by_name": {
+      "row_major": {
+        "layouts": {},
+        "detect_facts": []
+      }
+    }
+  },
+  "compare": {
+    "determinism": "bitwise"
+  },
+  "kernel": {
+    "language": "hip",
+    "targets": [
+      {
+        "arch": "gfx950",
+        "hardware": "MI355X"
+      }
+    ],
+    "requires": {
+      "hip": ">=7.0"
+    },
+    "author": "zhaoan12-prc",
+    "entry_point": "kernel.hip::run",
+    "sources": [
+      {
+        "path": "kernel.hip",
+        "content": "// deepseek_v2_fp8_moe_front@1.0 on gfx950 for GLM-5.3-Flash (288 experts, top 8, hidden 4096) under expert\n// parallelism, 1 to 128 rows (decode, target verify, MTP draft), in one launch where sglang 1.0.0 with aiter takes\n// seven: the router GEMV (288 x 4096 bf16, logits rounded to bf16 as F.linear rounds them), the sigmoid top 8 of\n// s + bias in fp32 (the lower expert first among equals), w = s / sum(s) * routed_scaling_factor, padded rows to\n// expert 0 at weight 0, and what aiter's fused_moe launches before its first expert GEMM: the sort of this rank's\n// routes at block_m (sglang's expert mask), the zeroing of the experts' output and the stage-1 per-1x128 fp8 quant\n// of the input (aiter's dynamic_per_group_scaled_quant, to the bit).\n//\n// Grid: 18 row tiles (16 experts) x T token tiles (16 rows) x KS k-splits; 16 waves a workgroup, each a K / KS / 16\n// slice through v_mfma_f32_16x16x32_bf16 (A = the router's rows, B = the tokens' rows, both K-contiguous). A\n// workgroup's partial logits go to part[ks][m][e] (agent-scope stores, past the XCD-local L2); the zeroing and the\n// quant are spread over the whole grid. The last workgroup of a token tile to finish sums its KS partials in k order\n// (deterministic) and picks the routes, a wave a row; the last token tile to finish sorts every route of the batch.\n//\n// \"Last\" is a ticket: a 64-bit counter word holding this launch's tag (the dispatch's packet id and its queue's\n// address bits, which no earlier launch shares) above a count. A workgroup that finds another launch's tag in the\n// word starts the count at 1 for this one, so no word is ever reset and nothing carries from one launch to the\n// next: the scratch is allocated by the call and every value read in it was written by this launch. No workgroup\n// waits on another.\n//\n// The sort is aiter's layout with an expert mask: rank r owns experts [r * NLR, (r + 1) * NLR), local id e - r * NLR;\n// sorted_ids[i] = (slot << 24) | row (padding (TOPK << 24) | M), sorted_weights (padding 0), sorted_expert_ids[b] =\n// local expert of block_m-row block b, num_valid_ids = {blocks * block_m, M}. Within an expert rows ascend (bitmask\n// ranks). Padded rows (from num_token_non_padded on) are left out.\n#include <ATen/ATen.h>\n#include <ATen/hip/HIPContext.h>\n#include <ATen/hip/impl/HIPGuardImplMasqueradingAsCUDA.h>\n#include <c10/hip/HIPException.h>\n#include <hip/hip_runtime.h>\n#include <torch/library.h>\n\n#include <cstdint>\n\nnamespace {\n\ntypedef __bf16 bf16x8 __attribute__((ext_vector_type(8)));\ntypedef float f32x4 __attribute__((ext_vector_type(4)));\ntypedef unsigned u32x4 __attribute__((ext_vector_type(4)));\n\nconstexpr int DIM = 4096, NE = 288, TOPK = 8, NG = DIM / 128, MAXM = 128, J = 5, RT = NE / 16;\nconstexpr int MAX_LOCAL = NE / 2;  // ep_size >= 2\nconstexpr int NWV = 16, NT = NWV * 64;\nconstexpr int CNT_STRIDE = 32;  // a ticket word per 256 bytes\n\nstruct Args {\n  const uint16_t* x;\n  const uint16_t* wg;\n  const float* bias;\n  const int32_t* n_valid;\n  float* part;\n  uint64_t* cnt;\n  int32_t* ids;\n  float* wts;\n  uint8_t* qx;\n  float* qs;\n  uint16_t* moe_buf;\n  int32_t* s_ids;\n  float* s_w;\n  int32_t* s_eids;\n  int32_t* s_nv;\n  int32_t M, x_stride, block_m, ep_rank, ep_size;\n  float rsf;\n};\n\ntemplate <typename T>\n__device__ __forceinline__ void st_agent(T* p, T v) {\n  __hip_atomic_store(p, v, __ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_AGENT);\n}\ntemplate <typename T>\n__device__ __forceinline__ T ld_agent(const T* p) {\n  return __hip_atomic_load(p, __ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_AGENT);\n}\n// 16 B load at agent scope (sc1: past the XCD-local L2, like ld_agent), for data other workgroups wrote\n__device__ __forceinline__ f32x4 ld_agent4(__amdgpu_buffer_rsrc_t r, uint32_t byte_off) {\n  return __builtin_bit_cast(f32x4, __builtin_amdgcn_raw_buffer_load_b128(r, byte_off, 0, 16));\n}\n__device__ __forceinline__ __amdgpu_buffer_rsrc_t rsrc(const void* p, uint32_t bytes) {\n  return __builtin_amdgcn_make_buffer_rsrc(const_cast<void*>(p), 0, bytes, 0x00020000u);\n}\n__device__ __forceinline__ float bf16_round(float f) {\n  uint32_t u = __float_as_uint(f);\n  u += 0x7fffu + ((u >> 16) & 1u);\n  return __uint_as_float(u & 0xffff0000u);\n}\n__device__ __forceinline__ float bf2f(uint32_t h) { return __uint_as_float(h << 16); }\n// fp32 -> uint32 of the same order; a NaN ranks last at 1, 0 is left for out of range\n__device__ __forceinline__ uint32_t order_key(float v) {\n  const uint32_t u = __float_as_uint(v);\n  if ((u & 0x7fffffffu) > 0x7f800000u) return 1;\n  return (u & 0x80000000u) ? ~u : (u | 0x80000000u);\n}\ntemplate <int CTRL, int ROW_MASK>\n__device__ __forceinline__ uint32_t dpp(uint32_t old, uint32_t v) {\n  return (uint32_t)__builtin_amdgcn_update_dpp((int)old, (int)v, CTRL, ROW_MASK, 0xf, false);\n}\ntemplate <typename Op>\n__device__ __forceinline__ uint32_t reduce_to_lane63(uint32_t v, Op op) {\n  v = op(v, dpp<0xb1, 0xf>(0, v));\n  v = op(v, dpp<0x4e, 0xf>(0, v));\n  v = op(v, dpp<0x141, 0xf>(0, v));\n  v = op(v, dpp<0x140, 0xf>(0, v));\n  v = op(v, dpp<0x142, 0xa>(0, v));\n  return op(v, dpp<0x143, 0xc>(0, v));\n}\n__device__ __forceinline__ float wave_sum(float x) {\n  auto add = [](uint32_t a, uint32_t b) { return __float_as_uint(__uint_as_float(a) + __uint_as_float(b)); };\n  return __uint_as_float(__builtin_amdgcn_readlane(reduce_to_lane63(__float_as_uint(x), add), 63));\n}\n__device__ __forceinline__ uint32_t wave_max(uint32_t v) {\n  return __builtin_amdgcn_readlane(reduce_to_lane63(v, [](uint32_t a, uint32_t b) { return max(a, b); }), 63);\n}\n// two packed bf16 pairs -> 4 fp8 bytes in element order (gfx950 OCP e4m3, nearest even)\n__device__ __forceinline__ unsigned cvt4(uint32_t u0, uint32_t u1, float inv) {\n  const int lo = __builtin_amdgcn_cvt_pk_fp8_f32(bf2f(u0 & 0xffffu) * inv, bf2f(u0 >> 16) * inv, 0, false);\n  return (unsigned)__builtin_amdgcn_cvt_pk_fp8_f32(bf2f(u1 & 0xffffu) * inv, bf2f(u1 >> 16) * inv, lo, true);\n}\n\nextern \"C\" __device__ uint64_t aklr_dispatch_id() __asm(\"llvm.amdgcn.dispatch.id\");\n\n// this launch's tag, 48 bits: the dispatch's packet id, its queue's address bits folded in (ids restart on another\n// queue); never 0\n__device__ __forceinline__ uint64_t launch_tag() {\n  const uint64_t id = aklr_dispatch_id();\n  const uint64_t q = (uint64_t)(uintptr_t)__builtin_amdgcn_queue_ptr();\n  const uint64_t t = (id + (q >> 6) * 0x9E3779B97F4A7C15ull) & 0xFFFFFFFFFFFFull;\n  return t ? t : 1;\n}\n// this workgroup's place among the n that take ticket word w in this launch: whether it is the last. A word left by\n// another launch is reset to this launch's tag with count 0 (one compare-and-swap; a word already holding the tag\n// expects a value no tagged word holds, so it stays), then one add takes the ticket\n__device__ __forceinline__ bool last_of(uint64_t* w, uint64_t tag, int n) {\n  const uint64_t base = tag << 16;\n  uint64_t cur = __hip_atomic_load(w, __ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_AGENT);\n  uint64_t expect = (cur >> 16) == tag ? ~0ull : cur;\n  __hip_atomic_compare_exchange_strong(w, &expect, base, __ATOMIC_RELAXED, __ATOMIC_RELAXED,\n                                       __HIP_MEMORY_SCOPE_AGENT);\n  const uint64_t old = __hip_atomic_fetch_add(w, 1ull, __ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_AGENT);\n  return old == (base | (uint64_t)(n - 1));\n}\n\n// local expert of a route on this rank (-1: another rank's)\n__device__ __forceinline__ int local_of(int id, int base, int nlr) {\n  const int p = id - base;\n  return (p >= 0 && p < nlr) ? p : -1;\n}\n\ntemplate <int KS>\n__device__ __forceinline__ void front_body(const Args& a) {\n  __shared__ float s_red[NWV][256];\n  __shared__ float s_log[16][64 * J];  // rows padded to the lane-major candidate range\n  __shared__ int32_t s_rid[MAXM * TOPK];\n  __shared__ float s_rw[MAXM * TOPK];\n  __shared__ uint32_t s_bits[MAX_LOCAL][MAXM / 32];\n  __shared__ int32_t s_off[MAX_LOCAL + 1];\n  __shared__ int s_flag;\n  const int tid = threadIdx.x, lane = tid & 63, wave = tid >> 6;\n  const int M = a.M, T = (M + 15) >> 4, nblk = gridDim.x;\n  const int rt = blockIdx.x % RT, rest = blockIdx.x / RT, ks = rest % KS, tt = rest / KS;\n  const int KW = DIM / KS / NWV, row0 = rt * 16, tok0 = tt * 16;\n  const int n_valid = a.n_valid ? max(0, min(*a.n_valid, M)) : M;\n  const uint64_t tag = launch_tag();\n  float bias[J];  // top-k candidates are lane-major: lane L holds experts L * J ..\n#pragma unroll\n  for (int j = 0; j < J; ++j) bias[j] = lane * J + j < NE ? a.bias[lane * J + j] : 0.f;\n\n  // ---- router GEMV partial: C[e][m] over this workgroup's K slice ----\n  {\n    const int r = lane & 15, kq = (lane >> 4) * 8, tk = tok0 + r;\n    const bool tok_ok = tk < M;\n    const int kb = ks * (DIM / KS) + wave * KW + kq;\n    const uint16_t* wp = a.wg + (size_t)(row0 + r) * DIM + kb;\n    const uint16_t* xp = a.x + (size_t)(tok_ok ? tk : 0) * a.x_stride + kb;\n    f32x4 acc = {0.f, 0.f, 0.f, 0.f};\n#pragma unroll\n    for (int k = 0; k < KW; k += 32) {\n      const u32x4 wv = *(const u32x4*)(wp + k);\n      const u32x4 xv = tok_ok ? *(const u32x4*)(xp + k) : u32x4{0u, 0u, 0u, 0u};\n      acc = __builtin_amdgcn_mfma_f32_16x16x32_bf16(__builtin_bit_cast(bf16x8, wv), __builtin_bit_cast(bf16x8, xv),\n                                                    acc, 0, 0, 0);\n    }\n    // D lane l: row (expert) 4 * (l / 16) + q, column (token) l % 16\n#pragma unroll\n    for (int q = 0; q < 4; ++q) s_red[wave][(lane & 15) * 16 + (lane >> 4) * 4 + q] = acc[q];\n    __syncthreads();\n    const int m = tok0 + (tid >> 4), e = row0 + (tid & 15);\n    if (tid < 256 && m < M) {\n      float v = 0.f;\n#pragma unroll\n      for (int w = 0; w < NWV; ++w) v += s_red[w][tid];\n      st_agent(a.part + ((size_t)ks * M + m) * NE + e, v);\n    }\n  }\n\n  // ---- side jobs over the whole grid: zero moe_buf, stage-1 1x128 fp8 quant of x ----\n  {\n    u32x4* mb = (u32x4*)a.moe_buf;\n    for (int i = blockIdx.x * NT + tid; i < M * (DIM / 8); i += nblk * NT) mb[i] = u32x4{0u, 0u, 0u, 0u};\n    // 16 lanes a 128-wide group, 8 bf16 a lane\n    for (int g = blockIdx.x * (NT / 16) + (tid >> 4); g - (tid >> 4) < M * NG; g += nblk * (NT / 16)) {\n      const bool ok = g < M * NG;\n      const int m = ok ? g / NG : 0, gc = g % NG, c = gc * 128 + (tid & 15) * 8;\n      const u32x4 v = ok ? *(const u32x4*)(a.x + (size_t)m * a.x_stride + c) : u32x4{0u, 0u, 0u, 0u};\n      uint32_t mx = 0;  // |bf16| bit patterns order like their magnitudes\n#pragma unroll\n      for (int j = 0; j < 4; ++j) {\n        const uint32_t u = v[j] & 0x7fff7fffu;\n        mx = max(mx, max(u & 0xffffu, u >> 16));\n      }\n      mx = max(mx, (uint32_t)__shfl_xor((int)mx, 1));\n      mx = max(mx, (uint32_t)__shfl_xor((int)mx, 2));\n      mx = max(mx, (uint32_t)__shfl_xor((int)mx, 4));\n      mx = max(mx, (uint32_t)__shfl_xor((int)mx, 8));\n      const float amax = fmaxf(1e-10f, bf2f(mx));\n      const float scale = amax * (float)(1.0 / 448.0), inv = 1.0f / scale;\n      if (ok) {\n        uint2 o;\n        o.x = cvt4(v[0], v[1], inv);\n        o.y = cvt4(v[2], v[3], inv);\n        *(uint2*)(a.qx + (size_t)m * DIM + c) = o;\n        if ((tid & 15) == 0) a.qs[(size_t)m * NG + gc] = scale;\n      }\n    }\n  }\n\n  // ---- ticket: the last workgroup of this token tile picks its routes ----\n  __builtin_amdgcn_s_waitcnt(0x0f70);  // vmcnt(0): this workgroup's partial stores have landed\n  __syncthreads();\n  if (tid == 0) s_flag = last_of(a.cnt + (size_t)CNT_STRIDE * (tt + 1), tag, RT * KS);\n  __syncthreads();\n  if (!s_flag) return;\n\n  const int nlr = NE / a.ep_size;\n  const int nt = min(16, M - tok0);\n  {\n    // logits of this tile's rows: the KS partials summed in k order, rounded to bf16 (F.linear's output)\n    const __amdgpu_buffer_rsrc_t pr = rsrc(a.part, (uint32_t)(KS * M * NE * 4));\n    for (int i = tid; i < nt * (NE / 4); i += NT) {\n      f32x4 v[KS];\n#pragma unroll\n      for (int k = 0; k < KS; ++k) v[k] = ld_agent4(pr, (uint32_t)(((k * M + tok0) * NE + i * 4) * 4));\n      f32x4 acc = v[0];\n#pragma unroll\n      for (int k = 1; k < KS; ++k) acc += v[k];\n#pragma unroll\n      for (int q = 0; q < 4; ++q) {\n        const int f = i * 4 + q;\n        s_log[f / NE][f % NE] = bf16_round(acc[q]);\n      }\n    }\n  }\n  __syncthreads();\n  for (int mi = wave; mi < nt; mi += NWV) {\n    const int m = tok0 + mi;\n    // threshold top 8: tau = the 8th largest key (rounds of wave max below the previous one), then the keys\n    // above tau and the lowest-id keys equal to it; candidate id = lane * J + j (lane-major)\n    float s[J];\n    uint32_t key[J];\n#pragma unroll\n    for (int j = 0; j < J; ++j) s[j] = s_log[mi][lane * J + j];  // past NE: unused padding\n#pragma unroll\n    for (int j = 0; j < J; ++j) {\n      const bool in = lane * J + j < NE;\n      s[j] = 1.f / (1.f + __expf(-s[j]));\n      key[j] = in ? order_key(s[j] + bias[j]) : 0u;\n    }\n    uint32_t tau = 0u;\n    int above = 0;  // keys above tau\n    for (int round = 0, taken = 0; round < TOPK && taken < TOPK; ++round) {\n      uint32_t lm = 0u;\n#pragma unroll\n      for (int j = 0; j < J; ++j) lm = max(lm, (round == 0 || key[j] < tau) ? key[j] : 0u);\n      const uint32_t best = wave_max(lm);\n      int c = 0;\n#pragma unroll\n      for (int j = 0; j < J; ++j) c += __popcll(__ballot(key[j] == best));\n      above = taken;\n      taken += c;\n      tau = best;\n    }\n    // selection: above tau, or equal to it among the first (TOPK - above) ids\n    const int need = TOPK - above;\n    const uint64_t below = (1ull << lane) - 1ull;\n    int eq_before = 0;\n#pragma unroll\n    for (int j = 0; j < J; ++j) eq_before += __popcll(__ballot(key[j] == tau) & below);\n    bool sel[J];\n    float ls = 0.f;\n#pragma unroll\n    for (int j = 0; j < J; ++j) {\n      const bool eq = key[j] == tau;\n      sel[j] = key[j] > tau || (eq && eq_before < need);\n      eq_before += eq;\n      ls += sel[j] ? s[j] : 0.f;\n    }\n    float ssum = wave_sum(ls);\n    ssum = ssum > 0.f ? ssum : 1.f;\n    int pos = 0;\n#pragma unroll\n    for (int j = 0; j < J; ++j) pos += __popcll(__ballot(sel[j]) & below);\n    const bool pad = m >= n_valid;\n    const float scale = a.rsf / ssum;\n#pragma unroll\n    for (int j = 0; j < J; ++j)\n      if (sel[j]) {\n        const int r = m * TOPK + pos;\n        const int oid = pad ? 0 : lane * J + j;\n        const float ow = pad ? 0.f : s[j] * scale;\n        st_agent(a.ids + r, oid);\n        st_agent(a.wts + r, ow);\n        s_rid[r] = oid;\n        s_rw[r] = ow;\n        ++pos;\n      }\n  }\n\n  // ---- second ticket: the last token tile sorts this rank's routes of the whole batch ----\n  if (T > 1) {\n    __builtin_amdgcn_s_waitcnt(0x0f70);\n    __syncthreads();\n    if (tid == 0) s_flag = last_of(a.cnt, tag, T);\n    __syncthreads();\n    if (!s_flag) return;\n  }\n\n  const int nw = (M + 31) >> 5, R = n_valid * TOPK, base = a.ep_rank * nlr, bm = a.block_m;\n  for (int i = tid; i < nlr * (MAXM / 32); i += NT) (&s_bits[0][0])[i] = 0u;\n  if (T > 1) {\n    // the other tiles' routes (this tile's are in LDS already); ids / wts rows are contiguous\n    const int lo = tok0 * TOPK, hi = (tok0 + nt) * TOPK, n4 = (M * TOPK) >> 2;\n    const __amdgpu_buffer_rsrc_t ri = rsrc(a.ids, (uint32_t)(M * TOPK * 4));\n    const __amdgpu_buffer_rsrc_t rw = rsrc(a.wts, (uint32_t)(M * TOPK * 4));\n    for (int i = tid; i < n4; i += NT) {\n      if (i * 4 + 3 < lo || i * 4 >= hi) {\n        const f32x4 vi = ld_agent4(ri, i * 16), vw = ld_agent4(rw, i * 16);\n#pragma unroll\n        for (int q = 0; q < 4; ++q) s_rid[i * 4 + q] = __float_as_int(vi[q]), s_rw[i * 4 + q] = vw[q];\n      } else {\n#pragma unroll\n        for (int q = 0; q < 4; ++q) {\n          const int r = i * 4 + q;\n          if (r < lo || r >= hi) s_rid[r] = ld_agent(a.ids + r), s_rw[r] = ld_agent(a.wts + r);\n        }\n      }\n    }\n  }\n  __syncthreads();\n  for (int r = tid; r < R; r += NT) {\n    const int p = local_of(s_rid[r], base, nlr);\n    if (p >= 0) {\n      const int m = r / TOPK;\n      atomicOr(&s_bits[p][m >> 5], 1u << (m & 31));\n    }\n  }\n  __syncthreads();\n  // exclusive scan of the block_m-padded counts, one wave (nlr <= 144: 3 a lane)\n  if (wave == 0) {\n    int cpad[3], run = 0;\n#pragma unroll\n    for (int j = 0; j < 3; ++j) {\n      const int e = lane * 3 + j;\n      int c = 0;\n      if (e < nlr)\n        for (int w = 0; w < nw; ++w) c += __popc(s_bits[e][w]);\n      cpad[j] = (c + bm - 1) / bm * bm;\n      run += cpad[j];\n    }\n    int inc = run;\n#pragma unroll\n    for (int d = 1; d < 64; d <<= 1) {\n      const int o = __shfl_up(inc, d);\n      if (lane >= d) inc += o;\n    }\n    int off = inc - run;\n#pragma unroll\n    for (int j = 0; j < 3; ++j) {\n      const int e = lane * 3 + j;\n      if (e < nlr) s_off[e] = off;\n      off += cpad[j];\n    }\n    if (lane == 63) {\n      s_off[nlr] = inc;\n      a.s_nv[0] = inc;\n      a.s_nv[1] = M;\n    }\n  }\n  __syncthreads();\n  for (int r = tid; r < R; r += NT) {\n    const int p = local_of(s_rid[r], base, nlr);\n    if (p >= 0) {\n      const int m = r / TOPK, k = r - m * TOPK, w = m >> 5;\n      int rank = __popc(s_bits[p][w] & ((1u << (m & 31)) - 1u));\n      for (int q = 0; q < w; ++q) rank += __popc(s_bits[p][q]);\n      const int pos = s_off[p] + rank;\n      a.s_ids[pos] = (k << 24) | m;\n      a.s_w[pos] = s_rw[r];\n    }\n  }\n  // padding rows and block -> expert map\n  for (int e = tid; e < nlr; e += NT) {\n    int c = 0;\n    for (int w = 0; w < nw; ++w) c += __popc(s_bits[e][w]);\n    const int o = s_off[e], end = s_off[e + 1];\n    for (int i = o + c; i < end; ++i) a.s_ids[i] = (TOPK << 24) | M, a.s_w[i] = 0.f;\n    for (int b = o / bm; b < end / bm; ++b) a.s_eids[b] = e;\n  }\n}\n\n#define FRONT(KS) \\\n  __global__ void __launch_bounds__(NT) front_ks##KS(Args a) { front_body<KS>(a); }\nFRONT(2)\nFRONT(4)\n\n// K splits per row tile (measured on MI355X with GLM-5.3-Flash's router weights)\nint default_ks(int m) { return (m + 15) / 16 <= 4 ? 4 : 2; }\n\n}  // namespace\n\nvoid run(const at::Tensor& hidden_states, const at::Tensor& router_weight, const at::Tensor& correction_bias,\n         at::Tensor& topk_ids, at::Tensor& topk_weights, at::Tensor& sorted_token_ids, at::Tensor& sorted_weights,\n         at::Tensor& sorted_expert_ids, at::Tensor& num_valid_ids, int64_t ep_size, int64_t block_m,\n         const c10::optional<at::Tensor>& num_token_non_padded, int64_t ep_rank, double routed_scaling_factor,\n         at::Tensor& x_fp8, at::Tensor& x_scale, at::Tensor& moe_out) {\n  const int M = hidden_states.size(0);\n  const bool bound = num_token_non_padded.has_value();\n  TORCH_CHECK(hidden_states.dim() == 2 && hidden_states.size(1) == DIM && hidden_states.stride(1) == 1 &&\n                  hidden_states.stride(0) % 8 == 0 && hidden_states.scalar_type() == at::kBFloat16 &&\n                  reinterpret_cast<uintptr_t>(hidden_states.data_ptr()) % 16 == 0 && M >= 1 && M <= MAXM &&\n                  router_weight.is_contiguous() && router_weight.size(0) == NE && router_weight.size(1) == DIM &&\n                  router_weight.scalar_type() == at::kBFloat16 && correction_bias.is_contiguous() &&\n                  correction_bias.numel() == NE && correction_bias.scalar_type() == at::kFloat && topk_ids.dim() == 2 &&\n                  topk_ids.size(0) == M && topk_ids.size(1) == TOPK &&\n                  (ep_size == 2 || ep_size == 4 || ep_size == 8) && ep_rank >= 0 && ep_rank < ep_size &&\n                  (block_m == 16 || block_m == 32 || block_m == 64) && topk_ids.is_contiguous() &&\n                  topk_weights.is_contiguous() && x_fp8.is_contiguous() && x_scale.is_contiguous() &&\n                  moe_out.is_contiguous() && sorted_token_ids.is_contiguous() && sorted_weights.is_contiguous() &&\n                  sorted_expert_ids.is_contiguous() && num_valid_ids.numel() >= 2 &&\n                  (!bound || num_token_non_padded->scalar_type() == at::kInt),\n              \"deepseek_v2_fp8_moe_front: operands\");\n  const at::hip::OptionalHIPGuardMasqueradingAsCUDA guard(hidden_states.device());\n  const int ks = default_ks(M), T = (M + 15) / 16;\n  auto opts = hidden_states.options();\n  at::Tensor part = at::empty({ks * M * NE}, opts.dtype(at::kFloat));\n  at::Tensor cnt = at::empty({(T + 1) * CNT_STRIDE}, opts.dtype(at::kLong));\n  Args a{reinterpret_cast<const uint16_t*>(hidden_states.data_ptr()),\n         reinterpret_cast<const uint16_t*>(router_weight.data_ptr()),\n         correction_bias.data_ptr<float>(),\n         bound ? num_token_non_padded->data_ptr<int32_t>() : nullptr,\n         part.data_ptr<float>(),\n         reinterpret_cast<uint64_t*>(cnt.data_ptr()),\n         topk_ids.data_ptr<int32_t>(),\n         topk_weights.data_ptr<float>(),\n         reinterpret_cast<uint8_t*>(x_fp8.data_ptr()),\n         x_scale.data_ptr<float>(),\n         reinterpret_cast<uint16_t*>(moe_out.data_ptr()),\n         sorted_token_ids.data_ptr<int32_t>(),\n         sorted_weights.data_ptr<float>(),\n         sorted_expert_ids.data_ptr<int32_t>(),\n         num_valid_ids.data_ptr<int32_t>(),\n         M,\n         static_cast<int32_t>(hidden_states.stride(0)),\n         static_cast<int32_t>(block_m),\n         static_cast<int32_t>(ep_rank),\n         static_cast<int32_t>(ep_size),\n         static_cast<float>(routed_scaling_factor)};\n  const dim3 grid(RT * T * ks), block(NT);\n  auto stream = at::hip::getCurrentHIPStreamMasqueradingAsCUDA();\n  if (ks == 4)\n    hipLaunchKernelGGL(front_ks4, grid, block, 0, stream, a);\n  else\n    hipLaunchKernelGGL(front_ks2, grid, block, 0, stream, a);\n  C10_HIP_CHECK(hipGetLastError());\n}\n\n#define TORCH_LIBRARY_EXPAND(ns, m) TORCH_LIBRARY(ns, m)\nTORCH_LIBRARY_EXPAND(TORCH_EXTENSION_NAME, m) {\n  m.def(\n      \"run(Tensor hidden_states, Tensor router_weight, Tensor correction_bias, Tensor(a!) topk_ids, \"\n      \"Tensor(b!) topk_weights, Tensor(c!) sorted_token_ids, Tensor(d!) sorted_weights, \"\n      \"Tensor(e!) sorted_expert_ids, Tensor(f!) num_valid_ids, int ep_size, int block_m, \"\n      \"Tensor? num_token_non_padded, int ep_rank, float routed_scaling_factor, Tensor(g!) x_fp8, \"\n      \"Tensor(h!) x_scale, Tensor(i!) moe_out) -> ()\",\n      &run);\n}\n"
+      }
+    ]
+  }
+}

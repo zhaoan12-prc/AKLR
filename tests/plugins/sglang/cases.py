@@ -153,6 +153,37 @@ SMALL_POINTS: tuple[PointSpec, ...] = (
         },
         layout_variant_name="shuffled_16x16",
     ),
+    # GLM-5's MoE front on an expert-parallel rank (4 ranks), padded rows bounded, aiter's 16-row sort
+    PointSpec(
+        contract_id="deepseek_v2_fp8_moe_front@1.0",
+        axes={
+            "n_tokens": 4,
+            "model_dim": 256,
+            "n_routed": 32,
+            "topk": 8,
+            "sort_rows": 544,
+            "sort_blocks": 34,
+            "sort_counts": 2,
+            "bound": 1,
+        },
+        dtypes={
+            "hidden_states": "bfloat16",
+            "router_weight": "bfloat16",
+            "correction_bias": "float32",
+            "num_token_non_padded": "int32",
+            "topk_ids": "int32",
+            "topk_weights": "float32",
+            "x_fp8": "float8_e4m3fn",
+            "x_scale": "float32",
+            "moe_out": "bfloat16",
+            "sorted_token_ids": "int32",
+            "sorted_weights": "float32",
+            "sorted_expert_ids": "int32",
+            "num_valid_ids": "int32",
+        },
+        attrs={"ep_size": 4, "block_m": 16, "has_bound": True},
+        layout_variant_name="row_major",
+    ),
     # GLM-5.2's RoPE part; four heads (16 at TP4) and a short top-k
     PointSpec(
         contract_id="dsa_sparse_mla_decode@1.0",

@@ -44,3 +44,18 @@ def fp8_experts(**traits):
 def test_experts_on_mxfp8_activations_stay_on_sglang(traits, falls_back):
     """sglang 0.5.23 quantizes DeepSeek-V4.1's FP4 experts' activations to MXFP8; the ops take bf16."""
     assert moe_blocks.experts_fall_back(fp8_experts(**traits), ("Fp8MoEMethod",)) is falls_back
+
+
+@pytest.mark.parametrize(
+    ("clamped_by_aiter", "falls_back"),
+    [(False, True), (True, False)],
+    ids=["op_runs_experts", "aiter_runs_experts"],
+)
+def test_experts_at_a_swiglu_limit_stay_on_sglang_unless_aiter_runs_them(clamped_by_aiter, falls_back):
+    """GLM-5.3-Flash clamps its SwiGLU at 10: the whole-layer ops do not, aiter's fused_moe does."""
+    experts = fp8_experts()
+    experts.quant_method.runner.config.swiglu_limit = 10.0
+    assert (
+        moe_blocks.experts_fall_back(experts, ("Fp8MoEMethod",), clamped_by_aiter=clamped_by_aiter)
+        is falls_back
+    )

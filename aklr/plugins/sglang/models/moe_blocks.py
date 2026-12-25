@@ -99,9 +99,10 @@ def experts_format(experts) -> str:
     return type(getattr(experts, "scheme", None) or experts.quant_method).__name__
 
 
-def experts_fall_back(experts, formats) -> bool:
+def experts_fall_back(experts, formats, *, clamped_by_aiter: bool = False) -> bool:
     """Whether ``experts`` run other than as the ops take them: in none of ``formats``, or not as
-    gated silu on aiter's fused_moe at sglang's standard dispatch."""
+    gated silu on aiter's fused_moe at sglang's standard dispatch. ``clamped_by_aiter``: the op leaves
+    the experts themselves to aiter's fused_moe, which clamps the SwiGLU at sglang's limit."""
     if (
         experts_format(experts) not in formats
         or type(experts).__name__ != "FusedMoE"
@@ -121,7 +122,7 @@ def experts_fall_back(experts, formats) -> bool:
         or config.gemm1_alpha is not None
         or config.gemm1_clamp_limit is not None
         # aiter clamps only at a limit other than 0
-        or config.swiglu_limit not in (None, 0.0)
+        or (not clamped_by_aiter and config.swiglu_limit not in (None, 0.0))
         or getattr(experts, "w13_weight_bias", None) is not None
         or getattr(experts, "w2_weight_bias", None) is not None
         # sglang 0.5.23 quantizes the activations of DeepSeek-V4.1's FP4 experts to MXFP8

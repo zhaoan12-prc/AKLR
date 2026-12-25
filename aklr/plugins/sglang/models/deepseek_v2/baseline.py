@@ -7,7 +7,7 @@ import torch
 
 from aklr.core.contract.baseline import OpBaseline
 
-__all__ = ["DeepseekV2Fp8MoeBaseline", "DeepseekV2Mxfp4MoeBaseline"]
+__all__ = ["DeepseekV2Fp8MoeBaseline", "DeepseekV2Fp8MoeFrontBaseline", "DeepseekV2Mxfp4MoeBaseline"]
 
 
 def _check_aiter_path():
@@ -177,4 +177,83 @@ class DeepseekV2Fp8MoeBaseline(OpBaseline):
                 w2_scale=w2_scale,
                 moe_sorting_dispatch_policy=_MOE_SORTING_DISPATCH_POLICY,
             )
+        }
+
+
+def _expert_mask(router_weight, ep_rank, ep_size):
+    """sglang's expert mask of rank ep_rank (StandardDispatcher.expert_mask_gpu: 1 for its routed experts), made
+    once per weight and rank as sglang makes it once per layer."""
+    key = (int(ep_rank), int(ep_size))
+    masks = getattr(router_weight, "_aklr_expert_masks", None)
+    if masks is None:
+        masks = router_weight._aklr_expert_masks = {}
+    mask = masks.get(key)
+    if mask is None:
+        n_routed = router_weight.shape[0]
+        n_local = n_routed // ep_size
+        mask = torch.zeros(n_routed, dtype=torch.int32, device=router_weight.device)
+        mask[ep_rank * n_local : (ep_rank + 1) * n_local] = 1
+        masks[key] = mask
+    return mask
+
+
+class DeepseekV2Fp8MoeFrontBaseline(OpBaseline):
+    def baseline(
+        self,
+        *,
+        hidden_states,
+        router_weight,
+        correction_bias,
+        topk_ids,
+        ep_size,
+        block_m,
+        ep_rank=0,
+        routed_scaling_factor=2.5,
+        num_token_non_padded=None,
+        **_,
+    ):
+        """forward_normal's steps up to aiter's first expert GEMM on one EP rank (sglang 1.0.0, aiter runner):
+        _route (the router GEMM, the fp32 cast and aiter's biased_grouped_topk), sglang's padded-row fills on
+        ROCm (ids 0, weights 0), then in aiter's fused_moe: its sort of the routes with sglang's expert mask at
+        block_m, accumulating into the experts' output it zeroes, and its per-1x128 fp8 quant of the input.
+        Not replayed: the small-batch sort patch sglang's aiter runner installs into aiter (process-wide)."""
+        _check_aiter_path()
+        import aiter
+        from aiter.fused_moe import moe_sorting
+        from sglang.srt.layers.moe.moe_runner.aiter import _MOE_SORTING_DISPATCH_POLICY
+        from sglang.srt.layers.moe.topk import (
+            _mask_topk_ids_padded_region,
+            _zero_topk_weights_padded_region,
+        )
+
+        topk = topk_ids.shape[1]
+        weights, ids = _route(
+            hidden_states, router_weight, correction_bias, topk, 1, 1, True, routed_scaling_factor
+        )
+        if num_token_non_padded is not None:
+            _mask_topk_ids_padded_region(ids, num_token_non_padded, fill_value=0)
+            _zero_topk_weights_padded_region(weights, num_token_non_padded)
+        sorted_ids, sorted_weights, sorted_expert_ids, num_valid_ids, moe_buf = moe_sorting(
+            ids,
+            weights,
+            router_weight.shape[0],
+            hidden_states.shape[1],
+            hidden_states.dtype,
+            block_m,
+            expert_mask=_expert_mask(router_weight, ep_rank, ep_size),
+            dispatch_policy=_MOE_SORTING_DISPATCH_POLICY,
+        )[:5]
+        x_fp8, x_scale = aiter.get_hip_quant(aiter.QuantType.per_1x128)(
+            hidden_states, quant_dtype=aiter.dtypes.fp8
+        )
+        return {
+            "topk_ids": ids,
+            "topk_weights": weights,
+            "x_fp8": x_fp8,
+            "x_scale": x_scale,
+            "moe_out": moe_buf,
+            "sorted_token_ids": sorted_ids,
+            "sorted_weights": sorted_weights,
+            "sorted_expert_ids": sorted_expert_ids,
+            "num_valid_ids": num_valid_ids,
         }
